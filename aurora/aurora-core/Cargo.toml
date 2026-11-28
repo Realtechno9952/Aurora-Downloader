@@ -24,3 +24,4 @@ aurora-engine = { path = "../../host/engine" }
 [dev-dependencies]
 tempfile = { workspace = true }
 wiremock = { workspace = true }
+aurora-extractors = { path = "../aurora-extractors" }

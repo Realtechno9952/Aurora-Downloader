@@ -1,8 +1,10 @@
 //! Built-in extractors for Aurora.
 
-use aurora_core::{ExtractorRegistry, Extractor, ExtractOpts, VideoInfo};
+use aurora_core::{ExtractorRegistry, Extractor, ExtractOpts, VideoInfo, Format, Protocol};
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
+use scraper::{Html, Selector};
+use url::Url;
 
 // --- YouTube Stub ---
 pub struct YouTubeExtractor;
@@ -132,8 +134,56 @@ pub struct GenericExtractor;
 #[async_trait]
 impl Extractor for GenericExtractor {
     fn suitable(&self, _url: &str) -> bool { true } // matches everything as fallback
-    async fn extract(&self, _url: &str, _opts: &ExtractOpts) -> Result<VideoInfo> {
-        Err(anyhow!("Generic extractor not implemented yet"))
+    async fn extract(&self, url: &str, _opts: &ExtractOpts) -> Result<VideoInfo> {
+        let client = reqwest::Client::new();
+        let resp = client.get(url).send().await?;
+        let html = resp.text().await?;
+        let doc = Html::parse_document(&html);
+        
+        // Try og:video first
+        let selector = Selector::parse("meta[property='og:video'], meta[name='twitter:player:stream']").unwrap();
+        let video_url = doc.select(&selector).next()
+            .and_then(|el| el.value().attr("content"))
+            .ok_or_else(|| anyhow::anyhow!("No video found in page"))?;
+
+        let absolute_url = Url::parse(url)?.join(video_url)?.to_string();
+
+        Ok(VideoInfo {
+            id: "generic".into(),
+            title: "Generic Video".into(),
+            description: None,
+            uploader: None,
+            uploader_id: None,
+            uploader_url: None,
+            upload_date: None,
+            duration: None,
+            view_count: None,
+            like_count: None,
+            thumbnails: vec![],
+            formats: vec![Format {
+                format_id: "generic".into(),
+                url: absolute_url,
+                protocol: Protocol::Http,
+                vcodec: Some("unknown".into()),
+                acodec: Some("unknown".into()),
+                width: None,
+                height: None,
+                fps: None,
+                tbr: None,
+                filesize: None,
+                ext: "mp4".into(),
+                quality: 720,
+                http_headers: Default::default(),
+            }],
+            subtitles: Default::default(),
+            automatic_captions: Default::default(),
+            chapters: vec![],
+            heatmap: None,
+            is_live: false,
+            webpage_url: url.into(),
+            original_url: url.into(),
+            http_headers: Default::default(),
+        })
     }
     fn name(&self) -> &'static str { "Generic" }
 }
