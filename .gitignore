@@ -6,3 +6,5 @@ dist/
 host/yt_dlp_host_chromium.json
 # Made by host/install.ps1: a copy of extension/ with the Chromium manifest
 extension-chromium/
+# Aurora Engine build output
+host/engine/target/

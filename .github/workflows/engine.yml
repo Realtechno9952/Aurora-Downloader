@@ -1,0 +1,30 @@
+name: Build Aurora Engine
+
+# Builds and tests the Rust engine on Windows, and keeps aurora-engine.exe as a download from the run.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'host/engine/**'
+      - '.github/workflows/engine.yml'
+  pull_request:
+    paths:
+      - 'host/engine/**'
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: host/engine
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: cargo test --release
+      - name: Build
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aurora-engine-windows
+          path: host/engine/target/release/aurora-engine.exe

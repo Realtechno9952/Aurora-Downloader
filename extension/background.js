@@ -1,4 +1,4 @@
-// Aurora Downloader 2.0.0 beta 4.5 - background script: downloads, settings, history and updates.
+// Aurora Downloader 2.0.0 beta 5.5 - background script: downloads, settings, history and updates.
 "use strict";
 // In a Chromium service worker the helper scripts are loaded here; in Firefox the manifest loads them.
 if (typeof importScripts === "function") { try { importScripts("lib/compat.js", "lib/targets.js"); } catch (e) {} }
@@ -14,7 +14,7 @@ const DEFAULTS = {
   height: "0", subs: true, audio: "high", idInName: false, login: false, maxConcurrent: 2,
   theme: "system", accent: "ember", motion: true, labels: true,
   thumb: true, meta: true, desc: true, chapters: true, sponsor: false, infoJson: false, subLangs: "en",
-  ext: "mkv", folder: "", clipTool: false, clipAccurate: true, thumbFmt: "png", playlistMax: 100,
+  ext: "mkv", folder: "", clipTool: false, clipAccurate: true, thumbFmt: "png", playlistMax: 100, engine: true,
   checkUpdates: true, advOpen: false, moreOpen: false, loginBrowser: "auto",
 };
 const CHOICES = {
@@ -26,7 +26,7 @@ const CHOICES = {
   thumbFmt: ["png", "jpg", "jpeg", "webp", "jxl"],
   loginBrowser: ["auto", "extension", "firefox", "chrome", "edge", "brave", "chromium", "vivaldi", "opera"],
 };
-const BOOLS = ["subs", "idInName", "login", "motion", "labels", "thumb", "meta", "desc", "chapters", "sponsor", "infoJson", "clipTool", "clipAccurate", "checkUpdates", "advOpen", "moreOpen"];
+const BOOLS = ["subs", "idInName", "login", "motion", "labels", "thumb", "meta", "desc", "chapters", "sponsor", "infoJson", "clipTool", "clipAccurate", "engine", "checkUpdates", "advOpen", "moreOpen"];
 const ACTIVE = ["queued", "running"];
 
 let settings = { ...DEFAULTS };
@@ -257,7 +257,7 @@ async function launch(j) {
     });
     port.postMessage({
       action: "download", url: j.url, height: j.height, subs: j.subs, ext: j.ext, playlist: j.playlist, clip: j.clip,
-      audio: settings.audio, idInName: settings.idInName, login: settings.login, browser: mode, cookies,
+      audio: settings.audio, idInName: settings.idInName, login: settings.login, browser: mode, cookies, engine: settings.engine,
       // Pages yt-dlp has no special support for sometimes check where the request came from.
       referer: j.kind === "page" ? j.url : "", folder: settings.folder,
       thumb: settings.thumb, meta: settings.meta, desc: settings.desc, chapters: settings.chapters, sponsor: settings.sponsor,
@@ -322,7 +322,7 @@ async function checkHelper() {
   if (helper.status !== "ok") {
     try {
       const res = await browser.runtime.sendNativeMessage(HOST, { action: "check" });
-      if (res && res.ok) helper = { status: "ok", ytdlp: res.ytdlp, ffmpeg: res.ffmpeg !== false, deno: res.deno !== false };
+      if (res && res.ok) helper = { status: "ok", ytdlp: res.ytdlp, ffmpeg: res.ffmpeg !== false, deno: res.deno !== false, engine: res.engine === true };
       else if (res && res.type === "check") helper = { status: "error", reason: "ytdlp", message: res.message || "yt-dlp was not found.", detail: res.detail || "" };
       else { const m = (res && res.message) || "The helper reported a problem."; helper = { status: "error", reason: "helper", message: m, detail: m }; }
     } catch (e) {
@@ -404,7 +404,7 @@ function myVersion() {
   const beta = raw >= 10 ? raw / 10 : raw;
   return beta ? base + " beta " + beta : base;
 }
-// Reads "2.0.0 beta 4.5", "v2.0.0-beta.4.5" or "2.0.0". A final release counts as newer than any beta of it.
+// Reads "2.0.0 beta 5.5", "v2.0.0-beta.5" or "2.0.0". A final release counts as newer than any beta of it.
 function parseVer(s) {
   const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-.\s_]*(alpha|a|beta|b|rc|pre|preview)[-.\s_]*(\d+(?:\.\d+)?)?)?/i.exec(String(s || "").trim());
   if (!m) return { core: [0, 0, 0], rank: 4, pre: 0 };

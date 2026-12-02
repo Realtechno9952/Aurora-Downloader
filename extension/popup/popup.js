@@ -1,4 +1,4 @@
-// Aurora Downloader 2.0.0 beta 4.5 - popup.
+// Aurora Downloader 2.0.0 beta 5.5 - popup.
 "use strict";
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -21,7 +21,7 @@ const CIRCLE = "M8 1.75a6.25 6.25 0 1 0 0 12.5 6.25 6.25 0 0 0 0-12.5z";
 const ICONS = { good: CIRCLE + "M5.25 8.25l2 2 3.5-4.25", bad: CIRCLE + "M8 4.9v3.9M8 11.2h.01", neutral: CIRCLE + "M5.6 5.6l4.8 4.8" };
 const DEFAULT_SETTINGS = {
   height: "0", subs: true, audio: "high", idInName: false, login: false, maxConcurrent: 2, theme: "system", accent: "ember", motion: true, labels: true,
-  thumb: true, meta: true, desc: true, chapters: true, sponsor: false, infoJson: false, subLangs: "en", ext: "mkv", folder: "", clipTool: false,
+  thumb: true, meta: true, desc: true, chapters: true, sponsor: false, infoJson: false, subLangs: "en", ext: "mkv", folder: "", clipTool: false, engine: true,
   clipAccurate: true, thumbFmt: "png", playlistMax: 100, checkUpdates: true, advOpen: false, moreOpen: false,
 };
 // Runs inside the page: og:image for sites without a known thumbnail, plus the player's current time (for the Clip tool).
@@ -346,7 +346,7 @@ function renderSettings() {
   checkRadio("ext", s.ext); checkRadio("thumbfmt", s.thumbFmt);
   $("setSubs").checked = s.subs; $("setId").checked = s.idInName; $("setLogin").checked = s.login; $("setMotion").checked = s.motion; $("setLabels").checked = s.labels;
   $("setThumbEmb").checked = s.thumb; $("setDesc").checked = s.desc; $("setChapters").checked = s.chapters; $("setMeta").checked = s.meta;
-  $("setSponsor").checked = s.sponsor; $("setInfo").checked = s.infoJson; $("setClip").checked = s.clipTool; $("setClipAcc").checked = s.clipAccurate;
+  $("setSponsor").checked = s.sponsor; $("setInfo").checked = s.infoJson; $("setClip").checked = s.clipTool; $("setEngine").checked = s.engine; $("setClipAcc").checked = s.clipAccurate;
   $("clipAccRow").hidden = !s.clipTool; $("setUpd").checked = s.checkUpdates;
   putText($("setSubLangs"), s.subLangs); putText($("setFolder"), s.folder); putText($("setPlMax"), String(s.playlistMax)); $("setLoginBrowser").value = s.loginBrowser || "auto";
   const a = AUDIO.find((x) => x[0] === s.audio); $("audioNote").textContent = a ? a[2] : "";
@@ -498,7 +498,7 @@ $("thumbBtn").addEventListener("click", async (e) => {
 $("clearHist").addEventListener("click", () => send({ type: "clearHistory" }));
 $("resetSettings").addEventListener("click", () => send({ type: "resetSettings" }));
 for (const [id, key] of [["setSubs", "subs"], ["setId", "idInName"], ["setLogin", "login"], ["setMotion", "motion"], ["setLabels", "labels"], ["setThumbEmb", "thumb"],
-  ["setDesc", "desc"], ["setChapters", "chapters"], ["setMeta", "meta"], ["setSponsor", "sponsor"], ["setInfo", "infoJson"], ["setClip", "clipTool"],
+  ["setDesc", "desc"], ["setChapters", "chapters"], ["setMeta", "meta"], ["setSponsor", "sponsor"], ["setInfo", "infoJson"], ["setClip", "clipTool"], ["setEngine", "engine"],
   ["setClipAcc", "clipAccurate"], ["setUpd", "checkUpdates"]]) $(id).addEventListener("change", () => set({ [key]: $(id).checked }));
 $("setLoginBrowser").addEventListener("change", () => {
   const choice = $("setLoginBrowser").value;

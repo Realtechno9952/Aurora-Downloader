@@ -1,8 +1,8 @@
-# Aurora Downloader 2.0.0 beta 4.5 - the helper that lets the browser extension (Firefox or Chromium) run yt-dlp on this computer.
+# Aurora Downloader 2.0.0 beta 5.5 - the helper that lets the browser extension (Firefox or Chromium) run yt-dlp on this computer.
 # The browser starts it through host.bat and talks to it over standard input/output (native messaging).
 # Runs in Windows PowerShell 5.1 and PowerShell 7. Keep this file ASCII-only.
 $ErrorActionPreference = 'Stop'
-$script:Version    = '2.0.0.45'
+$script:Version    = '2.0.0.55'
 $script:HostDir    = $PSScriptRoot
 $script:isWin      = ($env:OS -eq 'Windows_NT')
 $script:exeSuffix  = ''
@@ -212,6 +212,8 @@ function Start-Tool([string]$exe, [string]$argString) {
     # Give yt-dlp a PATH that reaches ffmpeg and deno (deno solves YouTube's JavaScript challenges).
     $tools = Get-Tools
     $parts = New-Object System.Collections.ArrayList
+    # Aurora Engine goes first, so yt-dlp finds it when it looks for "aria2c" (see Get-EngineDir).
+    if ($script:enginePathDir -and (Test-Dir $script:enginePathDir)) { [void]$parts.Add($script:enginePathDir) }
     foreach ($d in @($tools.ffmpegDir, $tools.denoDir, (Get-WinGetDir 'Links'))) {
         if ($d -and (Test-Dir $d)) { [void]$parts.Add($d) }
     }
@@ -396,7 +398,71 @@ function Invoke-Check {
         Send-Msg @{ type = 'check'; ok = $false; message = 'yt-dlp was not found.'; detail = (Get-SearchNote) }
         return
     }
-    Send-Msg @{ type = 'check'; ok = $true; ytdlp = [string]$t.ytdlp; ffmpeg = [bool]$t.ffmpegDir; deno = [bool]$t.denoDir }
+    Send-Msg @{ type = 'check'; ok = $true; ytdlp = [string]$t.ytdlp; ffmpeg = [bool]$t.ffmpegDir; deno = [bool]$t.denoDir; engine = [bool](Get-EngineExe) }
+}
+
+# Aurora Engine is a separate, faster downloader (host\bin\aurora-engine.exe). yt-dlp already knows how to hand a
+# download to aria2c, and Aurora Engine understands aria2c's command line. So we give yt-dlp a folder in which
+# "aria2c" is Aurora Engine, and yt-dlp keeps doing everything else (merging, subtitles, SponsorBlock, cookies...).
+$script:enginePathDir = $null
+
+function Get-EngineExe {
+    $name = 'aurora-engine'
+    if ($script:isWin) { $name = $name + '.exe' }
+    $exe = [IO.Path]::Combine($script:HostDir, 'bin', $name)
+    if (Test-File $exe) { return $exe }
+    return $null
+}
+
+function Get-EngineDir {
+    $exe = Get-EngineExe
+    if (-not $exe) { return $null }
+    $shimName = 'aria2c'
+    if ($script:isWin) { $shimName = $shimName + '.exe' }
+    $dir = [IO.Path]::Combine($script:HostDir, 'bin', 'shim')
+    $shim = [IO.Path]::Combine($dir, $shimName)
+    try {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $source = Get-Item -LiteralPath $exe
+        $copy = $null
+        if (Test-File $shim) { $copy = Get-Item -LiteralPath $shim }
+        if ((-not $copy) -or $copy.Length -ne $source.Length -or $copy.LastWriteTimeUtc -lt $source.LastWriteTimeUtc) {
+            Copy-Item -LiteralPath $exe -Destination $shim -Force
+        }
+        return $dir
+    } catch {
+        return $null
+    }
+}
+
+# Aurora Engine keeps a half-finished download in "<name>.aurora-part" (and "<name>.aurora") so it can be
+# continued later. If a download is abandoned, those files would sit there for ever, so files nobody has
+# touched for two days are cleared out whenever a new download starts.
+function Remove-StaleEngineFiles([string]$dir) {
+    try {
+        $old = (Get-Date).AddDays(-2)
+        Get-ChildItem -LiteralPath $dir -File -Filter '*.aurora*' -ErrorAction SilentlyContinue |
+            Where-Object { ($_.Name -like '*.aurora-part' -or $_.Name -like '*.aurora') -and $_.LastWriteTime -lt $old } |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+    } catch { }
+}
+
+# After Aurora Engine failed and yt-dlp finished the job anyway, the engine's unfinished files for this video are
+# of no use any more. They start with the finished file's name, so those are removed straight away.
+function Remove-EngineLeftovers([string]$finished) {
+    try {
+        $dir = Split-Path -Parent $finished
+        $stem = [IO.Path]::GetFileNameWithoutExtension($finished) + '.'
+        Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name.StartsWith($stem, [StringComparison]::OrdinalIgnoreCase) -and ($_.Name -like '*.aurora' -or $_.Name -like '*.aurora-part') } |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+    } catch { }
+}
+
+# Only YouTube goes through the engine. (AURORA_ENGINE_ANY is for testing with other addresses.)
+function Test-UseEngine([string]$url) {
+    if ($env:AURORA_ENGINE_ANY) { return $true }
+    return ($url -match '^https?://([a-z0-9-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)/')
 }
 
 # Cookies sent by the extension (Chrome-based browsers) are written to a temporary file that only exists
@@ -446,7 +512,7 @@ function Remove-TempFiles {
 }
 
 function Invoke-Download($msg) {
-    try { Invoke-DownloadCore $msg } finally { Remove-TempFiles }
+    try { Invoke-DownloadCore $msg } finally { Remove-TempFiles; $script:enginePathDir = $null }
 }
 
 function Invoke-DownloadCore($msg) {
@@ -465,6 +531,7 @@ function Invoke-DownloadCore($msg) {
     if ($tools.ffmpegDir) { $ffArg = "--ffmpeg-location `"$($tools.ffmpegDir)`"" }
 
     $dl = Get-OutDir ([string]$msg.folder)
+    Remove-StaleEngineFiles $dl
     $where = 'your Downloads folder'
     if ($msg.folder) { $where = 'your download folder' }
 
@@ -575,17 +642,43 @@ function Invoke-DownloadCore($msg) {
     $subArgs = "--write-subs --write-auto-subs --sub-langs `"$subLangs`" --sleep-subtitles 2 --embed-subs"
     $withSubs = ([bool]$msg.subs) -and (-not $isAudio)
 
+    # YouTube downloads can go through Aurora Engine, a faster downloader. yt-dlp still does everything else.
+    $engineDir = $null
+    if ($msg.engine -and (Test-UseEngine $url)) { $engineDir = Get-EngineDir }
+
     $note = ''
-    if ($withSubs) {
-        $r = Invoke-Streamed $exe "$base $subArgs `"$url`""
-        if ((-not $r.cancelled) -and $r.code -ne 0 -and $r.err -match '(?i)subtitle') {
-            Send-Msg @{ type = 'log'; line = 'Captions were blocked by YouTube. Downloading without captions...' }
-            $note = ' (YouTube blocked the captions)'
-            $r = Invoke-Streamed $exe "$base `"$url`""
+    $r = $null
+    $engineFailed = $false
+    foreach ($attempt in 1, 2) {
+        $usingEngine = ($attempt -eq 1) -and [bool]$engineDir
+        $cmd = $base
+        $script:enginePathDir = $null
+        if ($usingEngine) {
+            $cmd = $base + ' --downloader http:aria2c'
+            $script:enginePathDir = $engineDir
         }
-    } else {
-        $r = Invoke-Streamed $exe "$base `"$url`""
+
+        if ($withSubs) {
+            $r = Invoke-Streamed $exe "$cmd $subArgs `"$url`""
+            if ((-not $r.cancelled) -and $r.code -ne 0 -and $r.err -match '(?i)subtitle') {
+                Send-Msg @{ type = 'log'; line = 'Captions were blocked by YouTube. Downloading without captions...' }
+                $note = ' (YouTube blocked the captions)'
+                $r = Invoke-Streamed $exe "$cmd `"$url`""
+            }
+        } else {
+            $r = Invoke-Streamed $exe "$cmd `"$url`""
+        }
+
+        # If Aurora Engine could not do it, give yt-dlp's own downloader another go.
+        if ($usingEngine -and (-not $r.cancelled) -and $r.code -ne 0 -and $r.err -match '(?i)aurora-engine|aria2c') {
+            Send-Msg @{ type = 'log'; line = "Aurora Engine couldn't finish this one. Trying yt-dlp's own downloader..." }
+            $engineFailed = $true
+            continue
+        }
+        break
     }
+
+    if ($engineFailed -and $r.code -eq 0 -and $r.finalPath) { Remove-EngineLeftovers $r.finalPath }
 
     if ($r.cancelled) {
         Send-Msg @{ type = 'done'; ok = $false; cancelled = $true; message = 'Download cancelled.' }

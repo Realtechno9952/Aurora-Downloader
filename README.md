@@ -48,6 +48,7 @@ It works in **Firefox** and in **Chromium browsers** (Chrome, Edge, Brave, Heliu
 - Light, dark or system theme, five accent colours (Ember, Ocean, Violet, Forest, Graphite), animations you can turn off.
 - Update checker for yt-dlp, FFmpeg and the extension itself. It only offers versions that are really newer than what is installed.
 - A warning with a one-click install if Deno is missing (YouTube needs a JavaScript runtime).
+- **Aurora Engine:** an optional, faster downloader for YouTube (see below).
 
 ## Install
 
@@ -79,7 +80,7 @@ Aurora Downloader uses these programs to do the actual downloading.
 
 ### Step 3: Run the installer
 
-Open the **host** folder and **double-click `install.bat`**. A window opens and sets everything up. Wait until it says **All set**.
+Open the folder you extracted and **double-click `install.bat`**. (If you cloned the repository instead of downloading a release, use the one in the `host` folder.) A window opens and sets everything up. Wait until it says **All set**.
 
 - If Windows shows a blue "Windows protected your PC" box, click **More info**, then **Run anyway**.
 - If you see red lines, read them. They say what is missing, and it is usually a tool from Step 1.
@@ -111,7 +112,7 @@ Your file goes to your Downloads folder. You can change that in **Settings**. Wh
 
 - **Firefox forgets temporary add-ons** when it closes, so repeat the Firefox part of Step 4 after a restart. A permanent version is planned.
 - **After updating,** run `install.bat` again.
-- **To remove it,** open the **host** folder, double-click `uninstall.bat`, then remove the extension on your browser's extensions page.
+- **To remove it,** double-click `uninstall.bat` (in the `host` folder if you cloned the repository), then remove the extension on your browser's extensions page.
 - **Stuck?** See [Troubleshooting](#troubleshooting).
 
 ## How it works
@@ -130,6 +131,28 @@ flowchart LR
 - The popup shows the page's video and sends your choices to the background script.
 - The background script keeps the queue, history and settings, and talks to the helper.
 - The helper finds the tools (its own `host/bin`, `PATH`, then WinGet's folders), builds the yt-dlp command, streams progress back, and cancels cleanly.
+
+## Aurora Engine (faster YouTube downloads)
+
+YouTube slows down a single connection, but it serves several parts of the same file at full speed. Aurora Engine is a small downloader written in Rust that takes advantage of that. It splits the video into 8 MiB parts, downloads eight at once, checks that every byte arrived before it says "done", and can carry on an interrupted download. The unfinished download is kept under a temporary name until it is complete and checked, so it can never be mistaken for a finished video.
+
+- yt-dlp still finds the video, picks the formats, merges them, adds subtitles and SponsorBlock marks, and so on. It only hands the file transfer to Aurora Engine.
+- If Aurora Engine can't finish a download, the helper automatically tries again with yt-dlp's own downloader. If you stop a download yourself, the next try carries on where it stopped (unfinished files older than two days are cleaned up).
+- Only YouTube goes through it. Other sites work as before.
+- Your login (cookies) keeps working.
+
+**To turn it on**, build it once. You need [Rust](https://rustup.rs):
+
+```powershell
+cd host\engine
+cargo build --release
+mkdir ..\bin -Force
+copy target\release\aurora-engine.exe ..\bin\
+```
+
+If you downloaded the release zip instead of building from source, put `aurora-engine.exe` in the `host\bin` folder (create it if needed). Then check that **Settings > Advanced > Faster YouTube downloads** is on (it is by default, and does nothing until the file is in place). Speeds depend on your connection and on YouTube, so try it with the switch on and off.
+
+For experiments you can set two Windows environment variables: `AURORA_ENGINE_CONNECTIONS` (default 8, up to 32) and `AURORA_ENGINE_CHUNK_MIB` (default 8, up to 64).
 
 ## What the helper can and can't do
 
@@ -159,6 +182,7 @@ flowchart LR
 | An update fails | The helper falls back to yt-dlp's own updater and shows winget's real error. You can also run `winget upgrade yt-dlp.yt-dlp` yourself. |
 | Extension gone after restarting Firefox | Normal for temporary add-ons. Load it again. |
 | I moved the folder | Run `install.bat` again. |
+| Downloads are not faster | Check that `host\bin\aurora-engine.exe` exists and that **Faster YouTube downloads** is on. It only applies to YouTube. |
 
 ## Development
 
@@ -176,7 +200,10 @@ aurora-downloader/
     host.ps1, host.bat          the helper itself
     install.ps1, install.bat    registers the helper and makes the Chromium copy
     uninstall.ps1, uninstall.bat
+    engine/                     Aurora Engine (Rust source)
+    bin/                        aurora-engine.exe goes here (not in Git)
   assets/                       logos and images
+  (the release zip also puts install.bat and uninstall.bat at the top, and leaves out the Rust source, assets and README)
   preview.png                   screenshot used in this README
 ```
 
@@ -185,6 +212,8 @@ aurora-downloader/
 **Fixed extension ID.** The `key` in `manifest.chromium.json` gives Chromium browsers the same extension ID on every computer, which is what lets the helper allow only this extension. The same ID is in `host/install.ps1`.
 
 **Versions.** Manifests only allow plain numbers, so a beta is written as a fourth number. Betas 2 to 4 used the beta number itself (`2.0.0.4` is beta 4); from beta 4.5 on it is ten times the beta, so `2.0.0.45` is beta 4.5 and `2.0.0.50` is beta 5. The helper's version in `host.ps1` must match the manifests.
+
+**Aurora Engine tests.** `cd host\engine` then `cargo test` runs the engine's tests against a small web server on your own computer (parallel downloads, resuming, dropped connections, expired links).
 
 ## Roadmap
 
@@ -201,4 +230,4 @@ Only download content you own or have permission to save, and follow the terms o
 
 ## Credits
 
-Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org) and [Deno](https://deno.com).
+Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org) and [Deno](https://deno.com). The idea of downloading YouTube in parallel byte ranges was inspired by [ytgrab-rs](https://github.com/fitzypopper/ytgrab-rs); Aurora Engine is its own code.
