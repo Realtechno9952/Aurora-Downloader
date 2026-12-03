@@ -266,6 +266,17 @@ function renderHome() {
     $("bannerMsg").textContent = cur.phase === "cancelled" ? "Nothing was saved. You can try again." : cur.message || "";
     const detail = cur.phase === "error" && cur.detail && cur.detail !== cur.message;
     $("bannerDetail").hidden = !detail; $("bannerDetail").textContent = detail ? cur.detail : "";
+    // Display error code if available
+    if (cur.phase === "error" && cur.category) {
+      const codeMap = {
+        NETWORK: 'NET', DOWNLOAD: 'DWN', VALIDATION: 'VAL', AUTHENTICATION: 'AUTH',
+        TOOLS: 'TOOLS', NATIVE_MESSAGING: 'NM', UNKNOWN: 'UNK'
+      };
+      $("bannerCode").textContent = codeMap[cur.category] || cur.category;
+      $("bannerCode").hidden = false;
+    } else {
+      $("bannerCode").hidden = true;
+    }
     const finished = cur.phase === "done";
     show("openFile", finished && canOpen(cur));
     show("reveal", finished && !!cur.filePath);

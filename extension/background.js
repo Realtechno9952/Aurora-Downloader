@@ -2,6 +2,77 @@
 "use strict";
 // In a Chromium service worker the helper scripts are loaded here; in Firefox the manifest loads them.
 if (typeof importScripts === "function") { try { importScripts("lib/compat.js", "lib/targets.js"); } catch (e) {} }
+
+// Error code taxonomy - centralized error handling
+// Error categories
+const ErrorCategory = {
+  NETWORK: 'NETWORK',
+  DOWNLOAD: 'DOWNLOAD',
+  VALIDATION: 'VALIDATION',
+  AUTHENTICATION: 'AUTHENTICATION',
+  TOOLS: 'TOOLS',
+  NATIVE_MESSAGING: 'NATIVE_MESSAGING',
+  UNKNOWN: 'UNKNOWN'
+}
+
+// Error codes with descriptions
+const ErrorCodes = {
+  // Network errors
+  NETWORK_TIMEOUT: { code: 'NET_TIMEOUT', category: ErrorCategory.NETWORK, message: 'The download timed out. Try again or switch to a different network.', detail: 'No data received from the server within the expected time.' },
+  NETWORK_CONNECT: { code: 'NET_CONNECT', category: ErrorCategory.NETWORK, message: 'Could not connect to the download server. Check your network connection.', detail: 'Connection refused or host unreachable.' },
+  NETWORK_429: { code: 'NET_429', category: ErrorCategory.NETWORK, message: 'YouTube is rate-limiting this request. Wait a while and try again, or switch network.', detail: 'HTTP 429 Too Many Requests from YouTube.' },
+
+  // Download errors
+  DOWNLOAD_CANCELLED: { code: 'DWN_CANCELLED', category: ErrorCategory.DOWNLOAD, message: 'Download cancelled.', detail: 'The download was stopped by the user or the browser.' },
+  DOWNLOAD_ALREADY: { code: 'DWN_ALREADY', category: ErrorCategory.DOWNLOAD, message: 'A file with this title is already in your download folder.', detail: 'The download destination already contains a file with the same title.' },
+  DOWNLOAD_FAILED: { code: 'DWN_FAILED', category: ErrorCategory.DOWNLOAD, message: 'Download failed.', detail: 'The download could not be completed. See detail for more information.' },
+
+  // Validation errors
+  VALIDATION_RESOLUTION: { code: 'VAL_RESOLUTION', category: ErrorCategory.VALIDATION, message: 'Unsupported resolution specified.', detail: 'The requested height is not available or exceeds the maximum (4320p).' },
+  VALIDATION_FORMAT: { code: 'VAL_FORMAT', category: ErrorCategory.VALIDATION, message: 'Unsupported file format.', detail: 'Please choose from: mkv, mp4, webm, mp3, m4a, opus, flac' },
+  VALIDATION_SUBTITLES: { code: 'VAL_SUBTITLES', category: ErrorCategory.VALIDATION, message: 'Invalid subtitle language setting.', detail: 'Subtitle languages must match the pattern: [A-Za-z0-9*_.,-]{1,60}' },
+  VALIDATION_CLIP_TIMES: { code: 'VAL_CLIP_TIMES', category: ErrorCategory.VALIDATION, message: 'Invalid clip times.', detail: 'Clip start must be >= 0, end must be > start, and both must be <= 86400 seconds (24h).' },
+
+  // Authentication errors
+  AUTH_NO_LOGIN: { code: 'AUTH_NO_LOGIN', category: ErrorCategory.AUTHENTICATION, message: 'No login cookies available. Enable "Use my browser login" in settings.', detail: 'The extension could not read cookies from your browser. Make sure you are signed in.' },
+  AUTH_COOKIE_INVALID: { code: 'AUTH_COOKIE_INV', category: ErrorCategory.AUTHENTICATION, message: 'Invalid or expired cookies. Sign in again and try.', detail: 'The cookie file could not be read or has expired.' },
+  AUTH_BOT_DETECT: { code: 'AUTH_BOT', category: ErrorCategory.AUTHENTICATION, message: 'YouTube requires proof you are not a bot. Sign in to YouTube in that browser.', detail: 'YouTube is asking for bot verification. Make sure you are signed in to YouTube.' },
+
+  // Tools errors
+  TOOLS_YT_DLP_NOT_FOUND: { code: 'TOOLS_YTDLP', category: ErrorCategory.TOOLS, message: 'yt-dlp was not found. Install it with: winget install yt-dlp.yt-dlp', detail: 'The yt-dlp executable could not be located.' },
+  TOOLS_FFMPEG_NOT_FOUND: { code: 'TOOLS_FFMPEG', category: ErrorCategory.TOOLS, message: 'ffmpeg was not found. Install it with: winget install yt-dlp.FFmpeg', detail: 'The ffmpeg executable could not be located. Videos need it for merging.' },
+  TOOLS_DENO_NOT_FOUND: { code: 'TOOLS_DENO', category: ErrorCategory.TOOLS, message: 'Deno was not found. YouTube downloads may fail without it.', detail: 'Deno is needed for YouTube JavaScript challenges. Install with: winget install DenoLand.Deno' },
+
+  // Native messaging errors
+  NATIVE_HOST_NOT_INSTALLED: { code: 'NM_HOST', category: ErrorCategory.NATIVE_MESSAGING, message: 'The helper isn\'t installed. Run host/install.ps1, then reload the extension.', detail: 'The native messaging host is not registered with your browser.' },
+  NATIVE_HOST_ERROR: { code: 'NM_ERROR', category: ErrorCategory.NATIVE_MESSAGING, message: 'The helper stopped unexpectedly.', detail: 'The native messaging host process terminated unexpectedly.' },
+  NATIVE_HOST_UNKNOWN: { code: 'NM_UNKNOWN', category: ErrorCategory.NATIVE_MESSAGING, message: 'The helper reported a problem.', detail: 'An unknown error occurred in the native host.' },
+
+  // Unknown errors
+  UNKNOWN: { code: 'UNKNOWN', category: ErrorCategory.UNKNOWN, message: 'An unexpected error occurred.', detail: 'Please report this issue with the details provided.' }
+}
+
+// Helper function to get error by code
+function getError(code) {
+  return ErrorCodes[code] || ErrorCodes.UNKNOWN
+}
+
+// Helper function to format error for UI
+function formatError(error) {
+  const err = getError(error.code || 'UNKNOWN')
+  return {
+    ok: false,
+    message: err.message,
+    detail: error.detail || err.detail,
+    category: err.category
+  }
+}
+
+// Helper function to check if error is retryable
+function isRetryable(code) {
+  const category = getError(code).category
+  return category === ErrorCategory.NETWORK || category === ErrorCategory.AUTHENTICATION
+}
 // Owns settings, history, updates and every download. Each download gets its own native helper process.
 
 const HOST = "yt_dlp_host";
@@ -163,11 +234,11 @@ function finish(j, r) {
   clearTimeout(timers.get(j.id)); timers.delete(j.id);
   const phase = r.cancelled ? "cancelled" : r.ok ? "done" : "error";
   Object.assign(j, { phase, stage: "", speed: "", eta: "", percent: r.ok ? 100 : j.percent, overall: r.ok ? 100 : j.overall,
-                     message: r.message || "", detail: r.detail || "", filePath: r.filePath || "", finishedAt: Date.now() });
+                     message: r.message || formatError(r).message, detail: r.detail || formatError(r).detail, filePath: r.filePath || "", finishedAt: Date.now() });
   const p = ports.get(j.id); ports.delete(j.id);
   if (p) { try { p.disconnect(); } catch (e) {} }
   if (phase === "done") { addHistory(j); notify("Download finished", j.title); }
-  if (phase === "error") { addHistory(j); notify("Download failed", r.message); }
+  if (phase === "error") { addHistory(j); notify("Download failed", r.message || formatError(r).message); }
   prune(); pump(); emit();
 }
 
@@ -250,10 +321,7 @@ async function launch(j) {
       if (j.phase !== "running") return;
       const err = (p.error && p.error.message) || "";
       helper = { status: "unknown" };
-      finish(j, { ok: false, detail: err,
-        message: /no such native application/i.test(err)
-          ? "The helper isn't installed. Run host\\install.ps1, then reload the extension."
-          : "The helper stopped unexpectedly." });
+      finish(j, { ok: false, detail: err, ...formatError(err) });
     });
     port.postMessage({
       action: "download", url: j.url, height: j.height, subs: j.subs, ext: j.ext, playlist: j.playlist, clip: j.clip,
@@ -264,7 +332,7 @@ async function launch(j) {
       infoJson: settings.infoJson, subLangs: settings.subLangs, playlistMax: settings.playlistMax, clipAccurate: settings.clipAccurate,
     });
   } catch (e) {
-    finish(j, { ok: false, message: "Couldn't start the helper.", detail: String((e && e.message) || e) });
+    finish(j, { ok: false, ...formatError('NET_CONNECT') });
   }
 }
 
