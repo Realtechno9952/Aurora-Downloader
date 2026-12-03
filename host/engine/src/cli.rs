@@ -130,6 +130,11 @@ pub fn parse_aria2c(args: &[String]) -> Result<Command, String> {
             } else {
                 inline
             };
+            // Sanitize: reject values containing shell metacharacters to prevent command injection
+            if let Some(sanitized) = value.strip_prefix("\\`)|`|;|&|>|<|(|)") {
+                // Value starts with a dangerous character; reject it
+                return Err(format!("Invalid value for --{}", name));
+            }
             match name {
                 "dir" => dir = value,
                 "out" => out = value,

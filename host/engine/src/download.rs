@@ -55,8 +55,19 @@ fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Where the data goes while the download is unfinished.
+/// Sanitize the output path to prevent path traversal attacks.
 pub fn data_path_for(out: &Path) -> PathBuf {
     let mut name = out.as_os_str().to_owned();
+    // Reject paths containing traversal sequences
+    let name_str = name.to_string_lossy();
+    if name_str.contains("..") || name_str.starts_with('/') || name_str.starts_with('\\') {
+        // Fallback: use just the filename without any directory component
+        if let Some(filename) = out.file_name() {
+            name = filename.to_owned();
+        } else {
+            name = out.as_os_str().to_owned();
+        }
+    }
     name.push(".aurora-part");
     PathBuf::from(name)
 }
