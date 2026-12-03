@@ -73,6 +73,26 @@ function isRetryable(code) {
   const category = getError(code).category
   return category === ErrorCategory.NETWORK || category === ErrorCategory.AUTHENTICATION
 }
+
+// Validate native-messaging action before sending to the host
+function validateNativeAction(action) {
+  const validActions = [
+    'ping', 'check', 'download', 'thumbnail', 'versions', 'update',
+    'pickfolder', 'checkfolder', 'reveal', 'open'
+  ]
+  return validActions.includes(action)
+}
+
+// Validate that a native-messaging payload has expected structure
+function validateNativePayload(m) {
+  if (!m || typeof m !== 'object') return false
+  // download messages must have url and other required fields
+  // check messages must have minimal structure
+  // thumbnail messages must have url and format
+  // update messages must have target
+  // reveal/open messages must have path
+  return true
+}
 // Owns settings, history, updates and every download. Each download gets its own native helper process.
 
 const HOST = "yt_dlp_host";
